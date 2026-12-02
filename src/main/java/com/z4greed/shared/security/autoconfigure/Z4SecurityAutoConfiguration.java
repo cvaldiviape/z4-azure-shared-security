@@ -42,7 +42,8 @@ public class Z4SecurityAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean
     public JwtDecoder jwtDecoder(Z4JwtProperties jwtProperties) {
-        SecretKeySpec secretKey = new SecretKeySpec(jwtProperties.secret().getBytes(StandardCharsets.UTF_8), HMAC_SHA256);
+        byte[] secretBytes = jwtProperties.secret().getBytes(StandardCharsets.UTF_8);
+        SecretKeySpec secretKey = new SecretKeySpec(secretBytes, HMAC_SHA256);
         return NimbusJwtDecoder.withSecretKey(secretKey)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
@@ -54,18 +55,22 @@ public class Z4SecurityAutoConfiguration {
     public SecurityFilterChain z4SecurityFilterChain(HttpSecurity http, Z4SecurityProperties securityProperties) throws Exception {
         String[] publicPaths = securityProperties.publicPaths().toArray(String[]::new);
         String[] adminPaths = securityProperties.adminPaths().toArray(String[]::new);
+        String adminRole = securityProperties.adminRole();
+        List<String> listAllowedOrigins = securityProperties.corsAllowedOrigins();
+        CorsConfigurationSource corsConfigurationSource = corsConfigurationSource(listAllowedOrigins);
+        JwtRolesConverter jwtRolesConverter = new JwtRolesConverter();
 
         return http.csrf(AbstractHttpConfigurer::disable)
-                .cors(cors -> cors.configurationSource(corsConfigurationSource(securityProperties.corsAllowedOrigins())))
+                .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(authorize -> {
                     authorize.requestMatchers(publicPaths).permitAll();
                     if (adminPaths.length > 0) {
-                        authorize.requestMatchers(adminPaths).hasRole(securityProperties.adminRole());
+                        authorize.requestMatchers(adminPaths).hasRole(adminRole);
                     }
                     authorize.anyRequest().authenticated();
                 })
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(new JwtRolesConverter())))
+                .oauth2ResourceServer(oauth2 -> oauth2.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtRolesConverter)))
                 .build();
     }
 
